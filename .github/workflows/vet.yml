@@ -8,6 +8,7 @@ on:
     branches: [main]
 
 env:
+  CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -16,9 +17,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.92.0"
+      - name: Install Rust 1.92.0
+        run: |
+          for attempt in 1 2 3 4 5; do
+            rustup toolchain install 1.92.0 --profile minimal --no-self-update && break
+            [ "$attempt" -lt 5 ] || exit 1
+            sleep 30
+          done
+          rustup default 1.92.0
 
       - uses: Swatinem/rust-cache@v2.9.1
 

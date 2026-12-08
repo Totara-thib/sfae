@@ -36,6 +36,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
   SFAE_REPO: fundamental-research-labs/sfae
 
@@ -153,10 +154,14 @@ jobs:
       - name: Stamp Cargo version
         run: scripts/stamp-cargo-version.sh "${{ needs.validate.outputs.version }}"
 
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: "1.95.0"
-          targets: ${{ matrix.target }}
+      - name: Install Rust 1.95.0
+        run: |
+          for attempt in 1 2 3 4 5; do
+            rustup toolchain install 1.95.0 --profile minimal --target "${{ matrix.target }}" --no-self-update && break
+            [ "$attempt" -lt 5 ] || exit 1
+            sleep 30
+          done
+          rustup default 1.95.0
 
       - uses: Swatinem/rust-cache@v2.9.1
         with:
