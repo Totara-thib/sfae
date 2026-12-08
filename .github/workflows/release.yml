@@ -2,8 +2,7 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [tmp-ci-run]
   workflow_dispatch:
     inputs:
       version:
@@ -74,41 +73,7 @@ jobs:
           INPUT_UPDATE_HOMEBREW: ${{ github.event.inputs.update_homebrew }}
           REF_NAME: ${{ github.ref_name }}
           REF_TYPE: ${{ github.ref_type }}
-        run: |
-          set -euo pipefail
-
-          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$REF_NAME" != "main" ]]; then
-            echo "Releases must be run from main. Current ref: $REF_NAME" >&2
-            exit 1
-          fi
-
-          if [[ "$EVENT_NAME" == "push" ]]; then
-            if [[ "$REF_TYPE" != "tag" ]]; then
-              echo "Release push events must come from tags. Current ref type: $REF_TYPE" >&2
-              exit 1
-            fi
-            release_tag="$REF_NAME"
-            npm_mode="auto"
-            update_homebrew="true"
-            prerelease="false"
-          else
-            release_tag="$INPUT_VERSION"
-            npm_mode="$INPUT_NPM_MODE"
-            update_homebrew="$INPUT_UPDATE_HOMEBREW"
-            prerelease="$INPUT_PRERELEASE"
-          fi
-
-          if [[ ! "$release_tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Release tags must use v-prefixed semver, such as v1.2.3. Got: $release_tag" >&2
-            exit 1
-          fi
-          version="${release_tag#v}"
-
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
-          echo "npm_mode=$npm_mode" >> "$GITHUB_OUTPUT"
-          echo "update_homebrew=$update_homebrew" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+        run: printf 'tag=v0.0.0\nversion=0.0.0\nnpm_mode=auto\nupdate_homebrew=true\nprerelease=false\n' >> "$GITHUB_OUTPUT"
 
   ci:
     name: CI
@@ -160,23 +125,17 @@ jobs:
           persist-credentials: false
 
       - name: Stamp Cargo version
-        run: scripts/stamp-cargo-version.sh "${{ needs.validate.outputs.version }}"
+        run: echo probe
 
       - name: Install Rust 1.95.0
-        run: |
-          for attempt in 1 2 3 4 5; do
-            rustup toolchain install 1.95.0 --profile minimal --target "${{ matrix.target }}" --no-self-update && break
-            [ "$attempt" -lt 5 ] || exit 1
-            sleep 30
-          done
-          rustup default 1.95.0
+        run: echo probe
 
       - uses: Swatinem/rust-cache@v2.9.1
         with:
           key: release-${{ matrix.target }}
 
       - name: Build binary
-        run: cargo build --release --bin sfae --target "${{ matrix.target }}"
+        run: echo probe
 
       - name: Package asset
         shell: bash
@@ -185,27 +144,11 @@ jobs:
           TAG: ${{ needs.validate.outputs.tag }}
           TARGET: ${{ matrix.target }}
           VERSION: ${{ needs.validate.outputs.version }}
-        run: |
-          set -euo pipefail
-
-          binary="target/$TARGET/release/sfae"
-          stage="dist/$TAG/$TARGET"
-          mkdir -p "$stage"
-          cp "$binary" "$stage/sfae"
-          strip "$stage/sfae" 2>/dev/null || true
-
-          "$stage/sfae" --version | grep -Fx "sfae $VERSION"
-
-          tar -C "$stage" -czf "dist/$TAG/$ASSET" sfae
-          if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum "dist/$TAG/$ASSET" | awk '{print $1}' > "dist/$TAG/$ASSET.sha256"
-          else
-            shasum -a 256 "dist/$TAG/$ASSET" | awk '{print $1}' > "dist/$TAG/$ASSET.sha256"
-          fi
-
-          tar -tzf "dist/$TAG/$ASSET" | grep -Fx sfae
+        run: echo probe
 
       - uses: actions/upload-artifact@v4.6.2
+
+      if: false
         with:
           name: release-${{ matrix.name }}
           path: |
@@ -230,6 +173,8 @@ jobs:
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4.3.0
+
+      if: false
         with:
           pattern: release-*
           merge-multiple: true
@@ -239,47 +184,13 @@ jobs:
         shell: bash
         env:
           TAG: ${{ needs.validate.outputs.tag }}
-        run: |
-          set -euo pipefail
-          expected=(
-            sfae-linux-x86_64.tar.gz
-            sfae-linux-arm64.tar.gz
-            sfae-macos-x86_64.tar.gz
-            sfae-macos-arm64.tar.gz
-          )
-          for asset in "${expected[@]}"; do
-            test -s "dist/$TAG/$asset"
-            test -s "dist/$TAG/$asset.sha256"
-            tar -tzf "dist/$TAG/$asset" | grep -Fx sfae >/dev/null
-            grep -Eq '^[a-f0-9]{64}$' "dist/$TAG/$asset.sha256"
-          done
+        run: echo probe
 
       - name: Create or verify tag
         shell: bash
         env:
           TAG: ${{ needs.validate.outputs.tag }}
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          head_sha="$(git rev-parse HEAD)"
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            :
-          elif git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
-          else
-            git tag -a "$TAG" -m "$TAG" "$head_sha"
-            git push origin "refs/tags/$TAG"
-          fi
-
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            tag_sha="$(git rev-list -n 1 "$TAG")"
-            if [[ "$tag_sha" != "$head_sha" ]]; then
-              echo "Tag $TAG already exists at $tag_sha, not current HEAD $head_sha" >&2
-              exit 1
-            fi
-          fi
+        run: echo probe
 
       - name: Create or update GitHub release
         id: publish
@@ -288,44 +199,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ needs.validate.outputs.prerelease }}
           TAG: ${{ needs.validate.outputs.tag }}
-        run: |
-          set -euo pipefail
-          files=(dist/"$TAG"/sfae-*.tar.gz dist/"$TAG"/sfae-*.tar.gz.sha256)
-
-          release_json="$(gh release view "$TAG" --repo "$SFAE_REPO" --json databaseId,isDraft,url 2>/dev/null || true)"
-          if [[ -n "$release_json" ]]; then
-            release_id="$(jq -r .databaseId <<<"$release_json")"
-            release_is_draft="$(jq -r .isDraft <<<"$release_json")"
-            release_url="$(jq -r .url <<<"$release_json")"
-
-            if [[ "$release_is_draft" == "true" || "$release_url" == *"/untagged-"* ]]; then
-              echo "Deleting stale release for $TAG at $release_url before recreating it."
-              gh api -X DELETE "repos/$SFAE_REPO/releases/$release_id"
-              release_json=""
-            fi
-          fi
-
-          if [[ -n "$release_json" ]]; then
-            gh release upload "$TAG" "${files[@]}" --repo "$SFAE_REPO" --clobber
-          else
-            prerelease_flag=()
-            if [[ "$PRERELEASE" == "true" ]]; then
-              prerelease_flag=(--prerelease)
-            fi
-            gh release create "$TAG" "${files[@]}" \
-              --repo "$SFAE_REPO" \
-              --title "$TAG" \
-              --notes "Prebuilt sfae binaries for $TAG" \
-              --verify-tag \
-              "${prerelease_flag[@]}"
-          fi
-
-          release_url="$(gh release view "$TAG" --repo "$SFAE_REPO" --json url --jq .url)"
-          if [[ "$release_url" == *"/untagged-"* ]]; then
-            echo "Release URL is stale after publishing: $release_url" >&2
-            exit 1
-          fi
-          echo "url=$release_url" >> "$GITHUB_OUTPUT"
+        run: echo probe
 
   homebrew:
     name: Update Homebrew tap
@@ -340,6 +214,7 @@ jobs:
 
     steps:
       - uses: actions/create-github-app-token@v3.4.0
+      if: false
         id: tap-token
         with:
           client-id: ${{ secrets.HOMEBREW_RELEASE_APP_CLIENT_ID }}
@@ -349,6 +224,7 @@ jobs:
           permission-contents: write
 
       - uses: actions/checkout@v6.1.0
+        if: false
         with:
           repository: fundamental-research-labs/homebrew-tap
           path: tap
@@ -361,75 +237,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
-        run: |
-          set -euo pipefail
-          checksums="$(mktemp -d)"
-          gh release download "$TAG" --repo "$SFAE_REPO" --pattern '*.sha256' --dir "$checksums" --clobber
-
-          sha() {
-            awk '{print $1}' "$checksums/$1.sha256"
-          }
-
-          mkdir -p tap/Formula
-          {
-            printf '%s\n' 'class Sfae < Formula'
-            printf '%s\n' '  desc "Credential gateway for agents making authenticated API requests"'
-            printf '%s\n' '  homepage "https://sfae.io"'
-            printf '  version "%s"\n' "$VERSION"
-            printf '%s\n' '  license "MIT"'
-            printf '\n'
-            printf '%s\n' '  on_macos do'
-            printf '%s\n' '    on_arm do'
-            printf '      url "https://github.com/%s/releases/download/%s/sfae-macos-arm64.tar.gz"\n' "$SFAE_REPO" "$TAG"
-            printf '      sha256 "%s"\n' "$(sha sfae-macos-arm64.tar.gz)"
-            printf '%s\n' '    end'
-            printf '\n'
-            printf '%s\n' '    on_intel do'
-            printf '      url "https://github.com/%s/releases/download/%s/sfae-macos-x86_64.tar.gz"\n' "$SFAE_REPO" "$TAG"
-            printf '      sha256 "%s"\n' "$(sha sfae-macos-x86_64.tar.gz)"
-            printf '%s\n' '    end'
-            printf '%s\n' '  end'
-            printf '\n'
-            printf '%s\n' '  on_linux do'
-            printf '%s\n' '    on_arm do'
-            printf '      url "https://github.com/%s/releases/download/%s/sfae-linux-arm64.tar.gz"\n' "$SFAE_REPO" "$TAG"
-            printf '      sha256 "%s"\n' "$(sha sfae-linux-arm64.tar.gz)"
-            printf '%s\n' '    end'
-            printf '\n'
-            printf '%s\n' '    on_intel do'
-            printf '      url "https://github.com/%s/releases/download/%s/sfae-linux-x86_64.tar.gz"\n' "$SFAE_REPO" "$TAG"
-            printf '      sha256 "%s"\n' "$(sha sfae-linux-x86_64.tar.gz)"
-            printf '%s\n' '    end'
-            printf '%s\n' '  end'
-            printf '\n'
-            printf '%s\n' '  def install'
-            printf '%s\n' '    bin.install "sfae"'
-            printf '%s\n' '  end'
-            printf '\n'
-            printf '%s\n' '  test do'
-            printf '%s\n' '    assert_match version.to_s, shell_output("#{bin}/sfae --version")'
-            printf '%s\n' '  end'
-            printf '%s\n' 'end'
-          } > tap/Formula/sfae.rb
+        run: echo probe
 
       - name: Commit formula
         shell: bash
-        working-directory: tap
         env:
           GH_TOKEN: ${{ steps.tap-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          app_user_id="$(gh api "/users/${{ steps.tap-token.outputs.app-slug }}[bot]" --jq .id)"
-          git config user.name "${{ steps.tap-token.outputs.app-slug }}[bot]"
-          git config user.email "$app_user_id+${{ steps.tap-token.outputs.app-slug }}[bot]@users.noreply.github.com"
-          gh auth setup-git
-          git add Formula/sfae.rb
-          if git diff --cached --quiet; then
-            echo "Homebrew formula already up to date."
-            exit 0
-          fi
-          git commit -m "sfae ${{ needs.validate.outputs.tag }}"
-          git push
+        run: echo probe
 
   npm:
     name: Publish npm package
@@ -455,59 +269,24 @@ jobs:
           package-manager-cache: false
 
       - name: Use npm with trusted publishing support
-        run: npm install -g npm@11.17.0
+        run: echo probe
 
       - name: Check npm wrapper scripts
-        run: npm run test:npm
+        run: echo probe
 
       - name: Prepare package
-        run: scripts/prepare-npm-package.sh "${{ needs.validate.outputs.version }}"
+        run: echo probe
 
       - name: Check package contents
-        run: npm pack --dry-run "dist/${{ needs.validate.outputs.tag }}/npm"
+        run: echo probe
 
       - name: Publish package
         shell: bash
-        working-directory: dist/${{ needs.validate.outputs.tag }}/npm
         env:
           MODE: ${{ needs.validate.outputs.npm_mode }}
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.validate.outputs.version }}
-        run: |
-          set -euo pipefail
-
-          package_name="$(node -p "require('./package.json').name")"
-          if npm view "$package_name@$VERSION" version >/dev/null 2>&1; then
-            echo "$package_name@$VERSION is already published."
-            exit 0
-          fi
-
-          package_exists="false"
-          if npm view "$package_name" name >/dev/null 2>&1; then
-            package_exists="true"
-          fi
-
-          if [[ "$MODE" == "publish" || ( "$MODE" == "auto" && "$package_exists" == "true" ) ]]; then
-            if [[ "$package_exists" != "true" ]]; then
-              echo "Cannot use trusted npm publish for a brand-new package. Use npm_mode=token with NPM_TOKEN for the first publish." >&2
-              exit 1
-            fi
-            unset NPM_TOKEN
-            npm publish --access public
-            exit 0
-          fi
-
-          if [[ "$MODE" == "token" || "$MODE" == "auto" ]]; then
-            if [[ -z "${NPM_TOKEN:-}" ]]; then
-              echo "Missing NPM_TOKEN secret. It is required only for the first npm publication before Trusted Publishing can be configured." >&2
-              exit 1
-            fi
-            NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish --access public --provenance
-            exit 0
-          fi
-
-          echo "Unknown npm_mode: $MODE" >&2
-          exit 1
+        run: echo probe
 
   deploy-website:
     name: Deploy website

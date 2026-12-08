@@ -52,29 +52,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_RELEASE_URL: ${{ inputs.release_url }}
           REQUESTED_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          version="$REQUESTED_VERSION"
-          if [[ -z "$version" ]]; then
-            version="$(git describe --tags --abbrev=0 2>/dev/null || echo "dev")"
-          fi
-
-          release_url="$REQUESTED_RELEASE_URL"
-          if [[ -z "$release_url" && "$version" != "dev" ]]; then
-            release_url="$(gh release view "$version" --repo "$GITHUB_REPOSITORY" --json url --jq .url 2>/dev/null || true)"
-          fi
-          if [[ -z "$release_url" ]]; then
-            release_url="https://github.com/$GITHUB_REPOSITORY/releases"
-          fi
-
-          scripts/prepare-pages.sh "$version" "$release_url"
+        run: echo probe
 
       - uses: actions/configure-pages@v5.0.0
 
+      if: false
+
       - uses: actions/upload-pages-artifact@v3.0.1
+
+      if: false
         with:
           path: dist/pages
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4.0.5
+        if: false
