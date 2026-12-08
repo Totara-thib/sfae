@@ -7,18 +7,29 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
+  CARGO_INCREMENTAL: "0"
   CARGO_TERM_COLOR: always
 
 jobs:
   vet:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@v5.1.0
         with:
-          toolchain: "1.92.0"
+          persist-credentials: false
+
+      - name: Install Rust 1.92.0
+        run: |
+          for attempt in 1 2 3 4 5; do
+            rustup toolchain install 1.92.0 --profile minimal --no-self-update && break
+            [ "$attempt" -lt 5 ] || exit 1
+            sleep 30
+          done
+          rustup default 1.92.0
 
       - uses: Swatinem/rust-cache@v2.9.1
 
