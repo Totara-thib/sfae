@@ -23,6 +23,8 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: superfly/flyctl-actions/setup-flyctl@1.6
 
