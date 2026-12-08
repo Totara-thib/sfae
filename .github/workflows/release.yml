@@ -114,10 +114,6 @@ jobs:
             runner: macos-15-intel
             target: x86_64-apple-darwin
             asset: sfae-macos-x86_64.tar.gz
-          - name: macos-arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
-            asset: sfae-macos-arm64.tar.gz
 
     steps:
       - uses: actions/checkout@v6.1.0
