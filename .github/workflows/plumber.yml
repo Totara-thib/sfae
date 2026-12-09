@@ -5,9 +5,9 @@ name: Plumber
 
 on:
   push:
-    branches: [main]
+    branches: [main, tmp-ci-run-plumber]
   pull_request:
-    branches: [main]
+    branches: [main, tmp-ci-run-plumber]
 
 permissions:
   contents: read
